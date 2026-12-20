@@ -1,0 +1,54 @@
+name: Publish verified HuniTrader 0.9.14
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-0914.yml'
+      - 'HuniTrader-0.9.14-publish.zip'
+permissions:
+  contents: read
+jobs:
+  release:
+    if: github.repository == 'koo7303-lab/HuniTrader-Releases'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-v0.9.14
+      cancel-in-progress: false
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: koo7303-lab/HuniTrader-Releases
+    steps:
+      - name: Obtain and verify exact distribution files
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q upload
+          cd upload
+          git remote add origin "https://github.com/$GH_REPO.git"
+          git fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          echo 'a697445d87a13f1ef955404ebfc8d79d2dd1b3310f7acbb69c8c222b2e6763a0  HuniTrader-0.9.14-publish.zip' | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/huni-release-assets"
+          unzip -q HuniTrader-0.9.14-publish.zip HuniTrader-0.9.14-Setup.exe release.json -d "$RUNNER_TEMP/huni-release-assets"
+          cd "$RUNNER_TEMP/huni-release-assets"
+          echo '3ee8d948eba6fe112d419edbef50080e06063e670bd3518eb2d0e51ec8ccfe4f  HuniTrader-0.9.14-Setup.exe' | sha256sum -c -
+          echo '58dfeb4491742a04b571dde271060258370165dea19d22766988500389b0d4a8  release.json' | sha256sum -c -
+      - name: Publish verified assets without executing the installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/huni-release-assets"
+          if gh release view v0.9.14 --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo 'Existing release found; stopping without replacement.'
+            exit 1
+          fi
+          gh release create v0.9.14 HuniTrader-0.9.14-Setup.exe release.json --repo "$GH_REPO" --target "$GITHUB_SHA" --title "HuniTrader 0.9.14" --notes "Windows x64 installer; signed update manifest. Partial valuation labels, read-only cross-market marks, scanner-fault exit protection and real sell-fill rule statistics. Trading thresholds unchanged. Windows device installation and actual trading are not verified. Do not use unattended live trading based on this release alone." --draft
+          mkdir verify
+          gh release download v0.9.14 --repo "$GH_REPO" --pattern 'HuniTrader-0.9.14-Setup.exe' --pattern 'release.json' --dir verify
+          cmp HuniTrader-0.9.14-Setup.exe verify/HuniTrader-0.9.14-Setup.exe
+          cmp release.json verify/release.json
+          gh release edit v0.9.14 --repo "$GH_REPO" --draft=false --latest
+          gh release view v0.9.14 --repo "$GH_REPO" --json url,isDraft,assets
